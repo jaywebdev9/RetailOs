@@ -68,7 +68,7 @@ export class ProductsService {
       },
       include: {
         category: true,
-        unit: true,
+                unit: true,
         packs: { where: { isActive: true } },
       },
     });
@@ -219,9 +219,6 @@ export class ProductsService {
     field: 'sku' | 'barcode',
     value: string,
   ) {
-    const existing = await this.prisma.product.findFirst({
-      where: { businessId, [field]: value, NOT: { id: productId } },
-      select: { id: true, status: true },
     });
     if (existing) {
       const label = field === 'sku' ? 'SKU' : 'Barcode';
@@ -284,8 +281,6 @@ export class ProductsService {
       });
       if (!unit) throw new BadRequestException('Unit not found');
     }
-
-    const data: Prisma.ProductUpdateInput = {};
     if (dto.name !== undefined) data.name = dto.name.trim();
     if (sku !== undefined) data.sku = sku;
     if (barcode !== undefined) data.barcode = barcode;
@@ -353,59 +348,6 @@ export class ProductsService {
     });
 
     return updated;
-  }
-
-  async delete(businessId: string, userId: string, productId: string) {
-    await this.assertMembership(businessId, userId);
-
-    return this.prisma.$transaction(async (tx) => {
-      const product = await tx.product.findFirst({
-        where: { id: productId, businessId },
-      });
-
-      if (!product) throw new NotFoundException('Product not found');
-
-      const [
-        sales,
-        purchases,
-        movements,
-        stockCounts,
-        returns,
-      ] = await Promise.all([
-        tx.saleItem.count({ where: { productId } }),
-        tx.purchaseItem.count({ where: { productId } }),
-        tx.inventoryTransaction.count({ where: { businessId, productId } }),
-        tx.stockCountItem.count({ where: { productId } }),
-        tx.saleReturnItem.count({ where: { productId } }),
-      ]);
-
-      if (sales + purchases + movements + stockCounts + returns > 0) {
-        throw new ConflictException(
-          'This product has transaction history and cannot be permanently deleted. Archive it instead.',
-        );
-      }
-
-      await tx.auditLog.create({
-        data: {
-          businessId,
-          userId,
-          action: 'PRODUCT_DELETE',
-          entityType: 'Product',
-          entityId: productId,
-          oldValues: {
-            name: product.name,
-            sku: product.sku,
-            status: product.status,
-          },
-        },
-      });
-
-      await tx.product.delete({
-        where: { id: productId },
-      });
-
-      return { success: true, message: 'Product deleted successfully' };
-    });
   }
 
   async archive(businessId: string, userId: string, productId: string) {
